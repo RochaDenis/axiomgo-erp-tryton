@@ -1,0 +1,41 @@
+# Segurança de desenvolvimento — AxiomGO v1.1
+Use em todas as demandas para definir controles aplicáveis. Referência interna de DoD, não certificação, não garantia de invulnerabilidade nem permissão para testar terceiros. Escale bloqueadores pelo Gate existente; não enfraqueça autorização, isolamento, portões ou regras de publicação. Testes somente em ambientes e dados autorizados, preferencialmente sintéticos.
+
+## 1. Antes de implementar
+- Identifique ativos, classificação e fluxo dos dados, clientes/tenants, fronteiras de confiança, ações com efeitos externos e risco de cadeia de fornecimento (ERP, SAP e outros). Modele ameaças e abuso previsível, incluindo indisponibilidade, fraude, vazamento entre tenants, credenciais comprometidas, alterações não autorizadas e perda de dados. Defina proteção, detecção, contenção e recuperação.
+- Defina requisitos verificáveis de segurança; utilize OWASP ASVS 5.0 como referência de baseline nível 2 para aplicação/API, considere nível 3 nos componentes críticos, como integrações e operações privilegiadas, com avaliação de risco. Identifique N/A de modo verificável. Não declare conformidade ASVS, SOC 2 ou certificação sem auditoria correspondente.
+- Use as regras/skills locais de segurança e o Tech-Lead. Registre responsável, risco e evidência no plano; nenhum controle obrigatório fica para depois.
+
+## 2. Banco e migrations — obrigatório em toda migration
+- Classifique cada objeto afetado: tabela de tenant, tabela compartilhada controlada, dados públicos ou estrutura sem impacto em autorização. Migrations que criem/alterem tabelas sujeitas a isolamento por tenant devem entregar a proteção RLS e políticas pertinentes na mesma PR; preserve as políticas existentes. Se RLS não se aplicar, documente a razão e o controle alternativo. Não presuma que filtro do ORM basta.
+- Para tabelas de tenant, assegure que o identificador do tenant e seus relacionamentos não aceitam associação cruzada; use integridade referencial compatível com o modelo local. Habilite RLS, política de negação por padrão e regras explícitas de leitura e escrita por operação; valide tanto registros existentes quanto novos. A identidade do tenant deve vir de contexto autenticado e autorizado, não de campo arbitrário do cliente.
+- Verifique que papéis normais usados pela aplicação estão sujeitos às políticas (sem privilégio de administração, propriedade ou exceção indevida); avalie FORCE ROW LEVEL SECURITY quando requerido pelo desenho e preserve papéis operacionais legítimos mediante processo autorizado. Revise também views, funções, jobs, importações, exports, serviços e conexões agrupadas para garantir isolamento consistente.
+- Em teste isolado use ao menos dois tenants sintéticos e os papéis reais equivalentes; prove leitura, criação, alteração, exclusão, consultas indiretas e propagação de contexto autorizadas, com negativas explícitas para acesso fora do tenant e para ausência de identidade. Revise migração, dados antigos/backfill, integridade e impacto de disponibilidade; planeje recuperação/rollback seguro. Verifique estado das políticas após aplicar a migration em ambiente permitido e compare regressões.
+- Não liberar migration tenant-aware sem evidência de RLS, políticas, privilégios e testes; não desabilitar RLS para fazer teste passar. Alterações efetivas em produção, acessos, credenciais ou políticas externas exigem autorização própria.
+
+## 3. Identidade e autorização
+- Autenticação e sessões robustas; menor privilégio, MFA quando aplicável, expiração/revogação, papéis e limites de tenant no servidor em cada endpoint, ação de agente, job, WebSocket e recurso. Isolamento para administradores, serviços e integrações. Negar por padrão, não confiar na UI ou no LLM como autoridade.
+- Testes de permissão positiva e negativa por papel e operação; aprovação para ação privilegiada de acordo com governança local, com trilha de auditoria.
+
+## 4. Entradas, API, dados e execução
+- Valide formatos, tipos, tamanhos, limites e contratos no servidor; consultas parametrizadas, codificação de saída, proteção a execução indevida, uploads com tipo/tamanho permitidos e processamento isolado, proteção de navegação e origem quando aplicável. Valide URLs/destinos externos e restrinja tráfego de saída.
+- API: autenticação/autorização em cada recurso, limites de taxa e concorrência, timeouts, idempotência, respostas sem informações sensíveis, proteção contra abuso e consumo descontrolado; mantenha compatibilidade e tratamento seguro de erros.
+- Criptografia em trânsito e repouso conforme classificação, gestão de chaves/segredos por mecanismo autorizado, nunca gravar segredo em código, logs, prompts, PRs ou arquivos de teste. Dados mínimos necessários, retenção, exclusão e backups protegidos; dados industriais também podem ser confidenciais.
+
+## 5. Agentes de IA, busca e conexões ERP
+- Trate entradas de usuário, documentos, resultados de pesquisa, respostas de ferramentas e saídas de modelos como dados não confiáveis. Separe instruções e dados, valide decisões e saídas por regras determinísticas antes de acionar ferramentas/integrações. Não delegue autorização, identidade ou escalada de privilégio ao modelo.
+- Separe memória, busca, indexação, embeddings, cache e histórico por tenant. Evite envio de dados/segredos não autorizados a provedores; controle destinos, modelos, retenção, custos, chamadas assíncronas, ferramentas e ações permitidas. Prove isolamento e recusa de ações fora do escopo.
+- SAP e demais ERPs: credenciais/identidades segregadas por cliente, escopos mínimos conforme contrato, conectores autenticados, operações permitidas explicitamente, confirmação/revisão para alterações de alto impacto, revogação e interrupção por integração, rastreabilidade e falha fechada. Nunca dê credencial de integração ao modelo nem permita acesso lateral entre clientes; testes só em integração homologada autorizada, sem atingir sistemas de terceiros.
+
+## 6. Código, dependências e entrega
+- Use configuração segura por padrão, revisões de código e contratos, dependências confiáveis e inventário (SBOM quando aplicável), versões e integridade registradas. Acompanhe vulnerabilidades; scans de código, dependências, segredos e infraestrutura conforme os portões vigentes, com correções comprovadas. Avalie plugin/skill externa antes de instalar; não amplie permissões automaticamente.
+- Separe ambientes e credenciais, preserve proteção de branches, CI, segregação, artefatos rastreáveis e gates; nunca comite segredos ou substitua verificação por narrativa, nem ignore falha relevante. Teste mudanças em ambiente isolado e homologado; sem promoção de produção por este documento.
+
+## 7. Detecção, resiliência e resposta
+- Projete logs e eventos de auditoria úteis: identidade, tenant, ação, resultado, correlação e versão, sem segredos/dados desnecessários. Monitore anomalias, falhas de autorização, erros e uso excessivo; proteja integridade, acesso e retenção de registros.
+- Defina resposta a incidente, responsáveis, alertas, contenção e revogação; proteja disponibilidade com limites, filas, backpressure, isolamento e recuperação; valide backup/restore, rollback e RPO/RTO conforme requisitos. Nada de teste de carga ou segurança contra ambiente de terceiros sem autorização e escopo formal.
+
+## 8. Aceite e evidências
+- Registre cada controle como comprovado, não aplicável justificado, ou bloqueado; inclua resultados reproduzíveis de testes unitários, integração, regressão, E2E autorizado, matriz de acesso e avaliação de revisão. Use ASVS como rastreabilidade de requisitos. Para fronteiras críticas proponha validação independente e reteste autorizados, sem alegar certificação.
+- Defeito de segurança, vazamento de tenant, falha de autenticação/autorização, segredo exposto ou bypass de portão não são aceitáveis como nova dívida. Mantenha risco residual documentado e encaminhado ao responsável pelo processo de aceitação vigente. Não ampliar autorização nem alterar controles reais com base neste documento.
+- Referências: [OWASP ASVS](https://asvs.owasp.org/), [OWASP GenAI Security](https://genai.owasp.org/), [NIST SSDF](https://csrc.nist.gov/projects/ssdf), [PostgreSQL Row Security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html). Consulte a versão efetiva do banco e arquitetura local. 
